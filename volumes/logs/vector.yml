@@ -1,0 +1,240 @@
+api:
+  enabled: true
+  address: 0.0.0.0:9001
+
+sources:
+  docker_logs:
+    type: docker_logs
+    exclude_containers:
+      - supabase-vector
+
+transforms:
+  project_logs:
+    type: remap
+    inputs:
+      - docker_logs
+    source: |
+      .project = "default"
+      .event_message = del(.message)
+      .appname = del(.container_name)
+      .timestamp = to_string!(del(.timestamp))
+
+      del(.container_created_at)
+      del(.container_id)
+      del(.source_type)
+      del(.stream)
+
+  router:
+    type: route
+    inputs:
+      - project_logs
+    route:
+      auth: '.appname == "supabase-auth"'
+      rest: '.appname == "supabase-rest"'
+      realtime: '.appname == "supabase-realtime"'
+      storage: '.appname == "supabase-storage"'
+      functions: '.appname == "supabase-edge-functions"'
+      db: '.appname == "supabase-db"'
+      kong: |
+        .appname == "supabase-kong"
+
+  kong_logs:
+    type: remap
+    inputs:
+      - router.kong
+    source: |
+      parsed, err = parse_nginx_log(.event_message, "combined")
+      if err == null {
+        .event_message = encode_json(parsed)
+        .metadata.request.headers.cf_connecting_ip = parsed.client
+        .metadata.request.method = parsed.method
+        .metadata.request.path = parsed.path
+        .metadata.request.url = parsed.request
+        .metadata.response.status_code = parsed.status
+      }
+
+  kong_err:
+    type: remap
+    inputs:
+      - router.kong
+    source: |
+      parsed, err = parse_nginx_log(.event_message, "error")
+      if err == null {
+        .event_message = encode_json(parsed)
+        .severity = parsed.severity
+      }
+
+  auth_logs:
+    type: remap
+    inputs:
+      - router.auth
+    source: |
+      .event_message = parse_json!(.event_message)
+
+  rest_logs:
+    type: remap
+    inputs:
+      - router.rest
+    source: |
+      parsed, err = parse_regex(.event_message, r'^(?P<time>.*) (?P<message>.*)$')
+      if err == null {
+        .event_message = parsed.message
+        .timestamp = parsed.time
+      }
+
+  realtime_logs:
+    type: remap
+    inputs:
+      - router.realtime
+    source: |
+      parsed, err = parse_regex(.event_message, r'^\[(?P<level>.*)\] (?P<message>.*)$')
+      if err == null {
+        .event_message = parsed.message
+        .severity = parsed.level
+      }
+
+  functions_logs:
+    type: remap
+    inputs:
+      - router.functions
+    source: |
+      .metadata.project_ref = .project
+
+  storage_logs:
+    type: remap
+    inputs:
+      - router.storage
+    source: |
+      .event_message = parse_json!(.event_message)
+
+  db_logs:
+    type: remap
+    inputs:
+      - router.db
+    source: |
+      parsed, err = parse_regex(.event_message, r'^(?P<time>.*) (?P<level>.*) (?P<message>.*)$')
+      if err == null {
+        .event_message = parsed.message
+        .severity = parsed.level
+      }
+
+sinks:
+  logflare_auth:
+    type: http
+    inputs:
+      - auth_logs
+    encoding:
+      codec: json
+    uri: http://analytics:4000/api/logs?source_name=gotrue
+    auth:
+      strategy: bearer
+      token: ${LOGFLARE_API_KEY}
+    batch:
+      max_bytes: 1048576
+      timeout_secs: 5
+    request:
+      headers:
+        X-API-KEY: ${LOGFLARE_API_KEY}
+
+  logflare_rest:
+    type: http
+    inputs:
+      - rest_logs
+    encoding:
+      codec: json
+    uri: http://analytics:4000/api/logs?source_name=postgrest
+    auth:
+      strategy: bearer
+      token: ${LOGFLARE_API_KEY}
+    batch:
+      max_bytes: 1048576
+      timeout_secs: 5
+    request:
+      headers:
+        X-API-KEY: ${LOGFLARE_API_KEY}
+
+  logflare_realtime:
+    type: http
+    inputs:
+      - realtime_logs
+    encoding:
+      codec: json
+    uri: http://analytics:4000/api/logs?source_name=realtime
+    auth:
+      strategy: bearer
+      token: ${LOGFLARE_API_KEY}
+    batch:
+      max_bytes: 1048576
+      timeout_secs: 5
+    request:
+      headers:
+        X-API-KEY: ${LOGFLARE_API_KEY}
+
+  logflare_storage:
+    type: http
+    inputs:
+      - storage_logs
+    encoding:
+      codec: json
+    uri: http://analytics:4000/api/logs?source_name=storage
+    auth:
+      strategy: bearer
+      token: ${LOGFLARE_API_KEY}
+    batch:
+      max_bytes: 1048576
+      timeout_secs: 5
+    request:
+      headers:
+        X-API-KEY: ${LOGFLARE_API_KEY}
+
+  logflare_functions:
+    type: http
+    inputs:
+      - functions_logs
+    encoding:
+      codec: json
+    uri: http://analytics:4000/api/logs?source_name=functions
+    auth:
+      strategy: bearer
+      token: ${LOGFLARE_API_KEY}
+    batch:
+      max_bytes: 1048576
+      timeout_secs: 5
+    request:
+      headers:
+        X-API-KEY: ${LOGFLARE_API_KEY}
+
+  logflare_db:
+    type: http
+    inputs:
+      - db_logs
+    encoding:
+      codec: json
+    uri: http://kong:8000/analytics/v1/api/logs?source_name=postgres
+    auth:
+      strategy: bearer
+      token: ${LOGFLARE_API_KEY}
+    batch:
+      max_bytes: 1048576
+      timeout_secs: 5
+    request:
+      headers:
+        X-API-KEY: ${LOGFLARE_API_KEY}
+
+  logflare_kong:
+    type: http
+    inputs:
+      - kong_logs
+      - kong_err
+    encoding:
+      codec: json
+    uri: http://analytics:4000/api/logs?source_name=kong
+    auth:
+      strategy: bearer
+      token: ${LOGFLARE_API_KEY}
+    batch:
+      max_bytes: 1048576
+      timeout_secs: 5
+    request:
+      headers:
+        X-API-KEY: ${LOGFLARE_API_KEY}
