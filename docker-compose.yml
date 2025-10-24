@@ -12,8 +12,8 @@ services:
       interval: 5s
       retries: 3
     depends_on:
-      analytics:
-        condition: service_healthy
+      meta:
+        condition: service_started
     environment:
       STUDIO_PG_META_URL: http://meta:8080
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -47,8 +47,14 @@ services:
       - ${KONG_HTTP_PORT}:8000/tcp
       - ${KONG_HTTPS_PORT}:8443/tcp
     depends_on:
-      analytics:
+      db:
         condition: service_healthy
+      rest:
+        condition: service_started
+      auth:
+        condition: service_healthy
+      storage:
+        condition: service_started
     environment:
       KONG_DATABASE: "off"
       KONG_DECLARATIVE_CONFIG: /home/kong/kong.yml
@@ -69,8 +75,6 @@ services:
     image: supabase/gotrue:v2.180.0
     depends_on:
       db:
-        condition: service_healthy
-      analytics:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9999/health"]
@@ -121,8 +125,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      analytics:
-        condition: service_healthy
     restart: unless-stopped
     environment:
       PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
@@ -140,8 +142,6 @@ services:
     image: supabase/realtime:v2.33.66
     depends_on:
       db:
-        condition: service_healthy
-      analytics:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "bash", "-c", "printf \\GET / HTTP/1.1\\n\\n | nc 127.0.0.1 4000"]
@@ -228,8 +228,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      analytics:
-        condition: service_healthy
     restart: unless-stopped
     environment:
       PG_META_PORT: 8080
@@ -245,7 +243,7 @@ services:
     image: supabase/edge-runtime:v1.62.2
     restart: unless-stopped
     depends_on:
-      analytics:
+      db:
         condition: service_healthy
     environment:
       JWT_SECRET: ${JWT_SECRET}
@@ -264,7 +262,9 @@ services:
   # Analytics - Logflare for logging and analytics
   analytics:
     container_name: supabase-analytics
-    image: supabase/logflare:1.4.0
+    image: supabase/logflare:1.7.4
+    profiles:
+      - analytics
     healthcheck:
       test: ["CMD", "curl", "http://localhost:4000/health"]
       timeout: 5s
@@ -289,6 +289,8 @@ services:
       RELEASE_COOKIE: cookie
       GOOGLE_PROJECT_ID: ${GOOGLE_PROJECT_ID:-}
       GOOGLE_PROJECT_NUMBER: ${GOOGLE_PROJECT_NUMBER:-}
+    volumes:
+      - ./gcloud.json:/root/gcloud.json:ro
     ports:
       - ${LOGFLARE_PORT}:4000
 
