@@ -1,13 +1,30 @@
 version: "3.8"
 
 services:
+  # Inbucket - Local email testing server
+  mail:
+    container_name: supabase-mail
+    image: inbucket/inbucket:latest
+    restart: unless-stopped
+    ports:
+      - "54324:9000" # Web UI
+      - "1025:2500" # SMTP
+    volumes:
+      - mail-data:/storage
+
   # Supabase Studio - Web UI for managing your Supabase project
   studio:
     container_name: supabase-studio
     image: supabase/studio:latest
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/api/profile', (r) => {if (r.statusCode !== 200) throw new Error(r.statusCode)})"]
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "require('http').get('http://localhost:3000/api/profile', (r) => {if (r.statusCode !== 200) throw new Error(r.statusCode)})",
+        ]
       timeout: 5s
       interval: 5s
       retries: 3
@@ -77,7 +94,15 @@ services:
       db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9999/health"]
+      test:
+        [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://localhost:9999/health",
+        ]
       timeout: 5s
       interval: 5s
       retries: 3
@@ -103,6 +128,7 @@ services:
       GOTRUE_EXTERNAL_EMAIL_ENABLED: ${ENABLE_EMAIL_SIGNUP}
       GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: ${ENABLE_ANONYMOUS_USERS}
       GOTRUE_MAILER_AUTOCONFIRM: ${ENABLE_EMAIL_AUTOCONFIRM}
+      GOTRUE_MAILER_OTP_ENABLED: true
 
       GOTRUE_SMTP_HOST: ${SMTP_HOST}
       GOTRUE_SMTP_PORT: ${SMTP_PORT}
@@ -119,7 +145,6 @@ services:
       GOTRUE_HOOK_CUSTOM_ACCESS_TOKEN_ENABLED: "true"
       GOTRUE_HOOK_CUSTOM_ACCESS_TOKEN_URI: "pg-functions://postgres/public/custom_access_token_hook"
       GOTRUE_HOOK_CUSTOM_ACCESS_TOKEN_SECRETS: "secret"
-
 
   # REST - PostgREST API server
   rest:
@@ -147,7 +172,13 @@ services:
       db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "bash", "-c", "printf \\GET / HTTP/1.1\\n\\n | nc 127.0.0.1 4000"]
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "printf \\GET / HTTP/1.1\\n\\n | nc 127.0.0.1 4000",
+        ]
       timeout: 5s
       interval: 5s
       retries: 3
@@ -159,7 +190,7 @@ services:
       DB_USER: supabase_admin
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       DB_NAME: ${POSTGRES_DB}
-      DB_AFTER_CONNECT_QUERY: 'SET search_path TO _realtime'
+      DB_AFTER_CONNECT_QUERY: "SET search_path TO _realtime"
       DB_ENC_KEY: supabaserealtime
       API_JWT_SECRET: ${JWT_SECRET}
       FLY_ALLOC_ID: fly123
@@ -183,7 +214,15 @@ services:
       imgproxy:
         condition: service_started
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:5000/status"]
+      test:
+        [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://localhost:5000/status",
+        ]
       timeout: 5s
       interval: 5s
       retries: 3
@@ -302,7 +341,15 @@ services:
     container_name: supabase-vector
     image: timberio/vector:0.28.1-alpine
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://vector:9001/health"]
+      test:
+        [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://vector:9001/health",
+        ]
       timeout: 5s
       interval: 5s
       retries: 3
@@ -354,3 +401,5 @@ services:
 
 volumes:
   db-data:
+  mail-data:
+
